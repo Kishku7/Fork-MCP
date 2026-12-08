@@ -41,6 +41,12 @@ public sealed class WebRequestManager
     public async Task<List<ServerVersion>> GetVanillaVersions(Manifest.VersionType versionType)
     {
         List<ServerVersion> cached = await ReadVanillaCache(versionType);
+        if (cached.Count > 0 &&
+            DateTime.UtcNow - File.GetLastWriteTimeUtc(VanillaCachePath(versionType)) < ResponseCache.MaxCacheAge)
+        {
+            return cached;
+        }
+
         string json;
         try
         {
@@ -64,11 +70,19 @@ public sealed class WebRequestManager
 
         Manifest manifest = JsonConvert.DeserializeObject<Manifest>(json);
         List<ServerVersion> result = new();
+        // The snapshot list also carries the newest release, so release day does not end at the last rc
+        bool latestReleaseListed = false;
         foreach (Manifest.Version version in manifest.versions)
         {
             if (version.type != versionType)
             {
-                continue;
+                if (versionType != Manifest.VersionType.snapshot || version.type != Manifest.VersionType.release ||
+                    latestReleaseListed)
+                {
+                    continue;
+                }
+
+                latestReleaseListed = true;
             }
 
             if (!knownLinks.TryGetValue(version.id, out string jarLink))

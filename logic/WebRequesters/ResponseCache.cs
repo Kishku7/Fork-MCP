@@ -15,7 +15,7 @@ public class ResponseCache
     /// <summary>
     ///     Attributes
     /// </summary>
-    private readonly int maxCacheAgeHours = 2;
+    public static readonly TimeSpan MaxCacheAge = TimeSpan.FromMinutes(5);
 
     private ResponseCache()
     {
@@ -67,7 +67,7 @@ public class ResponseCache
     private bool VerifyCacheAge(DateTime cacheAge)
     {
         TimeSpan difference = DateTime.Now - cacheAge;
-        if (difference.TotalHours < maxCacheAgeHours)
+        if (difference < MaxCacheAge)
         {
             return true;
         }

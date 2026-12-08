@@ -16,7 +16,7 @@ public sealed class VersionManager
 {
     private static VersionManager instance;
 
-    private static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(1); // a no-op until the 5 minute cache expires
 
     private readonly Timer refreshTimer;
 

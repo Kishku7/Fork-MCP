@@ -1,8 +1,11 @@
 ﻿using System;
 using System.Collections.Specialized;
+using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media.Animation;
 using Fork.Logic.Controller;
 using Fork.Logic.Manager;
@@ -32,16 +35,27 @@ public partial class ForkServerSettingsPage : Page, ISettingsPage
         DataContext = serverViewModel;
         serverViewModel.Versions.CollectionChanged += (_, args) =>
         {
-            if (args.Action == NotifyCollectionChangedAction.Add)
+            if (args.Action == NotifyCollectionChangedAction.Add && versionComboBox.SelectedItem == null)
             {
-                foreach (object item in args.NewItems)
-                    if (item is ServerVersion serverVersion && serverVersion.Equals(serverViewModel.Server.Version))
-                    {
-                        versionComboBox.SelectedItem = item;
-                    }
+                SelectCurrentVersion();
             }
         };
+        Loaded += (_, _) => SelectCurrentVersion();
     }
+
+    // Matched by version string: the jar link of the installed version can differ from the listed one
+    private void SelectCurrentVersion()
+    {
+        ServerVersion current = serverViewModel.Versions.FirstOrDefault(IsCurrentVersion);
+        versionComboBox.Items.Refresh();
+        versionComboBox.SelectedItem = current;
+        if (current != null)
+        {
+            versionComboBox.ScrollIntoView(current);
+        }
+    }
+
+    private bool IsCurrentVersion(ServerVersion version) => version.Version == serverViewModel.Server.Version.Version;
 
     public SettingsFile SettingsFile { get; set; }
     public string FileName => "Automation";
@@ -54,14 +68,10 @@ public partial class ForkServerSettingsPage : Page, ISettingsPage
 
     private void VersionChange_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if ((bool)!versionComboBox.SelectedItem?.Equals(serverViewModel.Server.Version))
-        {
-            VersionChangeBtn.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            VersionChangeBtn.Visibility = Visibility.Collapsed;
-        }
+        VersionChangeBtn.Visibility =
+            versionComboBox.SelectedItem is ServerVersion selected && !IsCurrentVersion(selected)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
     }
 
     private async void RegenNether_Click(object sender, RoutedEventArgs e)
@@ -138,6 +148,17 @@ public partial class ForkServerSettingsPage : Page, ISettingsPage
             {
                 //TODO: Display error
             }
+
+            SelectCurrentVersion();
         }
     }
+}
+
+public class CurrentVersionVisibility : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) =>
+        values.Length == 2 && Equals(values[0], values[1]) ? Visibility.Visible : Visibility.Collapsed;
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
 }

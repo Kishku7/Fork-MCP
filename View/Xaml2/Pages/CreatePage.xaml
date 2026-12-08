@@ -111,12 +111,11 @@
                             <TextBlock Text="Choose A Server Version" Foreground="{DynamicResource textHeader}"
                                        FontFamily="{StaticResource Montserrat-SemiBold}" FontSize="23"
                                        Margin="15 0 5 20" />
-                            <ComboBox Margin="25 5" SelectedIndex="0" Width="120" HorizontalAlignment="Left"
-                                      ItemContainerStyle="{DynamicResource DefaultComboBoxItem}"
-                                      FontFamily="{DynamicResource Montserrat-Bold}" FontSize="17"
-                                      VerticalAlignment="Center" x:Name="versionComboBox"
-                                      ItemsSource="{Binding VanillaServerVersions}"
-                                      IsSynchronizedWithCurrentItem="True" />
+                            <ListBox Margin="25 5" SelectedIndex="0" x:Name="versionComboBox"
+                                     Style="{DynamicResource VersionListBox}"
+                                     FontFamily="{DynamicResource Montserrat-Bold}" FontSize="15"
+                                     ItemsSource="{Binding VanillaServerVersions}"
+                                     IsSynchronizedWithCurrentItem="True" />
                         </StackPanel>
                         <Border.Style>
                             <Style TargetType="Border">
