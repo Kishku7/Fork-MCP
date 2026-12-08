@@ -113,7 +113,7 @@ public partial class ForkServerSettingsPage : Page, ISettingsPage
         availabilityText.Text = versionComboBox.Items.Count == 0
             ? $"{type} versions are still loading"
             : $"{type} {serverViewModel.Server.Version.Version}: Not Available";
-        availabilityText.Visibility = missing ? Visibility.Visible : Visibility.Collapsed;
+        availabilityText.Visibility = missing ? Visibility.Visible : Visibility.Hidden;
     }
 
     private void UpdateApplyButton()
@@ -122,7 +122,7 @@ public partial class ForkServerSettingsPage : Page, ISettingsPage
             versionComboBox.SelectedItem is ServerVersion selected &&
             !CurrentVersionVisibility.Same(selected, serverViewModel.Server.Version)
                 ? Visibility.Visible
-                : Visibility.Collapsed;
+                : Visibility.Hidden;
     }
 
     private void TypeChange_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowVersionsOfSelectedType();
