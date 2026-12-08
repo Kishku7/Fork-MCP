@@ -23,12 +23,17 @@ public class FabricWebRequester
         string loaderVersion = await GetMatchingLoaderVersion();
 
         List<ServerVersion> serverVersions = new();
+        // The list is newest first. Unstable entries ahead of the first stable one are the current
+        // snapshots / pre-releases / release candidates; older ones are left out.
+        bool seenStable = false;
         foreach (FabricVersion fabricVersion in fabricVersions)
         {
-            if (!fabricVersion.stable)
+            if (!fabricVersion.stable && seenStable)
             {
                 continue;
             }
+
+            seenStable |= fabricVersion.stable;
 
             serverVersions.Add(new ServerVersion
             {

@@ -17,10 +17,6 @@ namespace Fork.Logic.Manager;
 public sealed class WebRequestManager
 {
     private static WebRequestManager instance;
-    private readonly Dictionary<Manifest.VersionType, DateTime> vanillaCacheAge = new();
-
-    private readonly Dictionary<Manifest.VersionType, List<ServerVersion>> vanillaDict = new();
-
     private WebRequestManager()
     {
     }
@@ -38,9 +34,71 @@ public sealed class WebRequestManager
         }
     }
 
-    public async Task<List<ServerVersion>> GetVanillaVersions(Manifest.VersionType type)
+    /// <summary>
+    ///     Always asks Mojang for the current list. The file cache only supplies jar links already looked up
+    ///     (one request per version otherwise) and serves as the fallback when Mojang is unreachable.
+    /// </summary>
+    public async Task<List<ServerVersion>> GetVanillaVersions(Manifest.VersionType versionType)
     {
-        return await GetVanillaVersionsFromCache(type);
+        List<ServerVersion> cached = await ReadVanillaCache(versionType);
+        string json;
+        try
+        {
+            HttpWebRequest request = WebRequest.CreateHttp(
+                new Uri("https://launchermeta.mojang.com/mc/game/version_manifest.json"));
+            using WebResponse response = await request.GetResponseAsync();
+            await using Stream stream = response.GetResponseStream();
+            using StreamReader reader = new(stream);
+            json = await reader.ReadToEndAsync();
+        }
+        catch (Exception e)
+        {
+            ErrorLogger.Append(e);
+            Console.WriteLine(
+                "Could not update Vanilla Versions (either mojang.com is down or your internet connection is not working)");
+            return cached;
+        }
+
+        Dictionary<string, string> knownLinks = new();
+        foreach (ServerVersion version in cached) knownLinks[version.Version] = version.JarLink;
+
+        Manifest manifest = JsonConvert.DeserializeObject<Manifest>(json);
+        List<ServerVersion> result = new();
+        foreach (Manifest.Version version in manifest.versions)
+        {
+            if (version.type != versionType)
+            {
+                continue;
+            }
+
+            if (!knownLinks.TryGetValue(version.id, out string jarLink))
+            {
+                try
+                {
+                    jarLink = GetJarURL(version.url);
+                }
+                catch (Exception e)
+                {
+                    ErrorLogger.Append(e);
+                    continue;
+                }
+            }
+
+            if (jarLink != null)
+            {
+                result.Add(new ServerVersion
+                {
+                    Type = versionType == Manifest.VersionType.release
+                        ? ServerVersion.VersionType.Vanilla
+                        : ServerVersion.VersionType.Snapshot,
+                    Version = version.id,
+                    JarLink = jarLink
+                });
+            }
+        }
+
+        CacheVanillaVersions(versionType, result);
+        return result;
     }
 
     public async Task<List<ServerVersion>> GetPaperVersions()
@@ -112,27 +170,19 @@ public sealed class WebRequestManager
         return versionDetails.downloads.server.url;
     }
 
+    private static string VanillaCachePath(Manifest.VersionType versionType)
+    {
+        return Path.Combine(App.ApplicationPath, "persistence", "vanilla-" + versionType + ".json");
+    }
+
     private void CacheVanillaVersions(Manifest.VersionType versionType, List<ServerVersion> versions)
     {
-        DateTime cacheAge = DateTime.Now;
-
-        //RAM cache
-        vanillaDict[versionType] = versions;
-        vanillaCacheAge[versionType] = cacheAge;
-        VanillaVersionCache versionCache = new(cacheAge, versionType, versions);
-
-        //File cache
+        VanillaVersionCache versionCache = new(DateTime.Now, versionType, versions);
         string json = JsonSerializer.Serialize(versionCache);
         try
         {
-            string path = Path.Combine(App.ApplicationPath, "persistence");
-            if (!Directory.Exists(path))
-            {
-                Directory.CreateDirectory(path);
-            }
-
-            path = Path.Combine(path, "vanilla-" + versionType + ".json");
-            File.WriteAllText(path, json, Encoding.UTF8);
+            Directory.CreateDirectory(Path.Combine(App.ApplicationPath, "persistence"));
+            File.WriteAllText(VanillaCachePath(versionType), json, Encoding.UTF8);
         }
         catch (Exception e)
         {
@@ -141,99 +191,25 @@ public sealed class WebRequestManager
         }
     }
 
-    private async Task<List<ServerVersion>> GetVanillaVersionsFromCache(Manifest.VersionType versionType)
+    private async Task<List<ServerVersion>> ReadVanillaCache(Manifest.VersionType versionType)
     {
-        if (vanillaDict.ContainsKey(versionType) && VanillaCacheUpToDate(versionType))
+        string path = VanillaCachePath(versionType);
+        if (!File.Exists(path))
         {
-            return vanillaDict[versionType];
+            return new List<ServerVersion>();
         }
 
-        string path = Path.Combine(App.ApplicationPath, "persistence", "vanilla-" + versionType + ".json");
-        if (File.Exists(path))
-        {
-            try
-            {
-                string json = await File.ReadAllTextAsync(path, Encoding.UTF8);
-                VanillaVersionCache versionCache = JsonSerializer.Deserialize<VanillaVersionCache>(json);
-                if (DateTime.Now.Subtract(versionCache.CacheCreation).TotalHours < 12)
-                {
-                    return versionCache.Versions;
-                }
-
-                await UpdateVanillaVersions(versionType);
-                return versionCache.Versions;
-            }
-            catch (Exception e)
-            {
-                ErrorLogger.Append(e);
-                Console.WriteLine("Error while reading Vanilla version cache. Skipping...");
-            }
-        }
-
-        await UpdateVanillaVersions(versionType);
-        return await GetVanillaVersionsFromCache(versionType);
-    }
-
-    private async Task UpdateVanillaVersions(Manifest.VersionType versionType)
-    {
-        Uri uri = new("https://launchermeta.mojang.com/mc/game/version_manifest.json");
-        HttpWebRequest request = (HttpWebRequest)WebRequest.Create(uri);
-        string json;
         try
         {
-            using WebResponse response = await request.GetResponseAsync();
-            await using Stream stream = response.GetResponseStream();
-            using StreamReader reader = new(stream);
-            json = await reader.ReadToEndAsync();
+            string json = await File.ReadAllTextAsync(path, Encoding.UTF8);
+            return JsonSerializer.Deserialize<VanillaVersionCache>(json)?.Versions ?? new List<ServerVersion>();
         }
-        catch (WebException e)
+        catch (Exception e)
         {
             ErrorLogger.Append(e);
-            Console.WriteLine(
-                "WebException while updating Vanilla Versions (Either mojang.com is down or your internet coeenction is not working)");
-            return;
+            Console.WriteLine("Error while reading Vanilla version cache. Skipping...");
+            return new List<ServerVersion>();
         }
-
-
-        Manifest manifest = JsonConvert.DeserializeObject<Manifest>(json);
-        List<ServerVersion> result = new();
-        foreach (Manifest.Version version in manifest.versions)
-            if (version.type == versionType)
-            {
-                ServerVersion internalVersion = new();
-                internalVersion.Type = versionType == Manifest.VersionType.release
-                    ? ServerVersion.VersionType.Vanilla
-                    : ServerVersion.VersionType.Snapshot;
-                internalVersion.Version = version.id;
-                internalVersion.JarLink = GetJarURL(version.url);
-                if (internalVersion.JarLink != null)
-                {
-                    result.Add(internalVersion);
-                }
-            }
-
-        CacheVanillaVersions(versionType, result);
-    }
-
-    private void UpdateVanillaVersionsAsync(Manifest.VersionType versionType)
-    {
-        new Thread(async () => { await UpdateVanillaVersions(versionType); }) { IsBackground = true }.Start();
-    }
-
-    private bool VanillaCacheUpToDate(Manifest.VersionType versionType)
-    {
-        if (vanillaCacheAge.ContainsKey(versionType))
-        {
-            DateTime age = vanillaCacheAge[versionType];
-            DateTime now = DateTime.Now;
-            TimeSpan difference = now - age;
-            if (difference.TotalHours < 12)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private class VanillaVersionCache

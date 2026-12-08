@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Fork.Logic.Logging;
 using Fork.Logic.Model;
@@ -13,6 +15,10 @@ namespace Fork.Logic.Manager;
 public sealed class VersionManager
 {
     private static VersionManager instance;
+
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(1);
+
+    private readonly Timer refreshTimer;
 
     public ServerVersion BungeeCordVersion;
 
@@ -28,32 +34,6 @@ public sealed class VersionManager
             BungeeCordVersion.Version = "";
             BungeeCordVersion.JarLink =
                 "https://ci.md-5.net/job/BungeeCord/lastSuccessfulBuild/artifact/bootstrap/target/BungeeCord.jar";
-        });
-        Task.Run(async () =>
-        {
-            try
-            {
-                List<ServerVersion> vanillaVersions =
-                    await WebRequestManager.Instance.GetVanillaVersions(Manifest.VersionType.release);
-                Application.Current?.Dispatcher?.InvokeAsync(() => VanillaVersions.AddRange(vanillaVersions));
-            }
-            catch (Exception e)
-            {
-                ErrorLogger.Append(e);
-            }
-        });
-        Task.Run(async () =>
-        {
-            try
-            {
-                List<ServerVersion> snapshotVersions =
-                    await WebRequestManager.Instance.GetVanillaVersions(Manifest.VersionType.snapshot);
-                Application.Current?.Dispatcher?.InvokeAsync(() => SnapshotVersions.AddRange(snapshotVersions));
-            }
-            catch (Exception e)
-            {
-                ErrorLogger.Append(e);
-            }
         });
         Task.Run(async () =>
         {
@@ -91,18 +71,58 @@ public sealed class VersionManager
                 ErrorLogger.Append(e);
             }
         });
-        Task.Run(async () =>
+        Task.Run(RefreshMojangAndFabric);
+        refreshTimer = new Timer(_ => Task.Run(RefreshMojangAndFabric), null, RefreshInterval, RefreshInterval);
+    }
+
+    private async Task RefreshMojangAndFabric()
+    {
+        await Task.WhenAll(
+            Refresh(VanillaVersions,
+                () => WebRequestManager.Instance.GetVanillaVersions(Manifest.VersionType.release)),
+            Refresh(SnapshotVersions,
+                () => WebRequestManager.Instance.GetVanillaVersions(Manifest.VersionType.snapshot)),
+            Refresh(FabricVersions, () => WebRequestManager.Instance.GetFabricVersions()));
+    }
+
+    private static async Task Refresh(ObservableRangeCollection<ServerVersion> target,
+        Func<Task<List<ServerVersion>>> request)
+    {
+        try
         {
-            try
+            List<ServerVersion> latest = await Task.Run(request);
+            Application.Current?.Dispatcher?.InvokeAsync(() => Merge(target, latest));
+        }
+        catch (Exception e)
+        {
+            ErrorLogger.Append(e);
+        }
+    }
+
+    // Insert only: removing or replacing entries would clear the selection of a bound version dropdown
+    private static void Merge(ObservableRangeCollection<ServerVersion> target, List<ServerVersion> latest)
+    {
+        if (target.Count == 0)
+        {
+            target.AddRange(latest);
+            return;
+        }
+
+        int position = 0;
+        foreach (ServerVersion version in latest)
+        {
+            ServerVersion existing = target.FirstOrDefault(v => v.Version == version.Version);
+            if (existing == null)
             {
-                List<ServerVersion> fabricVersions = await WebRequestManager.Instance.GetFabricVersions();
-                Application.Current?.Dispatcher?.InvokeAsync(() => FabricVersions.AddRange(fabricVersions));
+                target.Insert(position, version);
+                position++;
             }
-            catch (Exception e)
+            else
             {
-                ErrorLogger.Append(e);
+                existing.JarLink = version.JarLink;
+                position = target.IndexOf(existing) + 1;
             }
-        });
+        }
     }
 
     public static VersionManager Instance
