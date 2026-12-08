@@ -301,6 +301,12 @@ public class ServerViewModel : EntityViewModel
         SaveSettings();
     }
 
+    public void VersionChanged()
+    {
+        // Re-evaluates bindings below Server, e.g. whether the plugins tab shows
+        raisePropertyChanged(nameof(Server));
+    }
+
     public void ServerNameChanged()
     {
         EntitySerializer.Instance.StoreEntities();

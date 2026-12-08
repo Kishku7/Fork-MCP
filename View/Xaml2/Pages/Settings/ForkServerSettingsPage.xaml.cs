@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.Linq;
@@ -11,6 +12,7 @@ using Fork.Logic.Controller;
 using Fork.Logic.Manager;
 using Fork.Logic.Model;
 using Fork.Logic.Model.Settings;
+using Fork.logic.Utils;
 using Fork.View.Xaml2.Pages.Server;
 using Fork.ViewModel;
 
@@ -33,29 +35,97 @@ public partial class ForkServerSettingsPage : Page, ISettingsPage
         }
 
         DataContext = serverViewModel;
-        serverViewModel.Versions.CollectionChanged += (_, args) =>
+        List<ServerVersion.VersionType> types = new()
         {
-            if (args.Action == NotifyCollectionChangedAction.Add && versionComboBox.SelectedItem == null)
-            {
-                SelectCurrentVersion();
-            }
+            ServerVersion.VersionType.Vanilla,
+            ServerVersion.VersionType.Snapshot,
+            ServerVersion.VersionType.Fabric,
+            ServerVersion.VersionType.Paper,
+            ServerVersion.VersionType.Purpur
         };
+        if (!types.Contains(serverViewModel.Server.Version.Type))
+        {
+            types.Add(serverViewModel.Server.Version.Type);
+        }
+
+        // Lists that are still downloading get their selection once entries arrive
+        foreach (ServerVersion.VersionType type in types)
+        {
+            ObservableRangeCollection<ServerVersion> versions = VersionManager.Instance.VersionsFor(type);
+            if (versions == null)
+            {
+                continue;
+            }
+
+            versions.CollectionChanged += (_, args) =>
+            {
+                if (args.Action == NotifyCollectionChangedAction.Add && versionComboBox.SelectedItem == null &&
+                    ReferenceEquals(versionComboBox.ItemsSource, versions))
+                {
+                    SelectInList();
+                }
+            };
+        }
+
+        typeComboBox.ItemsSource = types;
         Loaded += (_, _) => SelectCurrentVersion();
     }
 
-    // Matched by version string: the jar link of the installed version can differ from the listed one
     private void SelectCurrentVersion()
     {
-        ServerVersion current = serverViewModel.Versions.FirstOrDefault(IsCurrentVersion);
-        versionComboBox.Items.Refresh();
-        versionComboBox.SelectedItem = current;
-        if (current != null)
-        {
-            versionComboBox.ScrollIntoView(current);
-        }
+        typeComboBox.SelectedItem = serverViewModel.Server.Version.Type;
+        ShowVersionsOfSelectedType();
     }
 
-    private bool IsCurrentVersion(ServerVersion version) => version.Version == serverViewModel.Server.Version.Version;
+    private void ShowVersionsOfSelectedType()
+    {
+        if (typeComboBox.SelectedItem is not ServerVersion.VersionType type)
+        {
+            return;
+        }
+
+        versionComboBox.ItemsSource = VersionManager.Instance.VersionsFor(type);
+        versionComboBox.Items.Refresh();
+        SelectInList();
+    }
+
+    // Preselects the installed Minecraft version, also after switching type. Matched by version string:
+    // the jar link of the installed version can differ from the listed one
+    private void SelectInList()
+    {
+        ServerVersion match = versionComboBox.Items.OfType<ServerVersion>()
+            .FirstOrDefault(v => v.Version == serverViewModel.Server.Version.Version);
+        versionComboBox.SelectedItem = match;
+        if (match != null)
+        {
+            versionComboBox.ScrollIntoView(match);
+        }
+
+        UpdateAvailability(match);
+        UpdateApplyButton();
+    }
+
+    // Says so when the picked type has no build of the installed Minecraft version (yet)
+    private void UpdateAvailability(ServerVersion match)
+    {
+        ServerVersion.VersionType type = (ServerVersion.VersionType)typeComboBox.SelectedItem;
+        bool missing = match == null && type != serverViewModel.Server.Version.Type;
+        availabilityText.Text = versionComboBox.Items.Count == 0
+            ? $"{type} versions are still loading"
+            : $"{type} {serverViewModel.Server.Version.Version}: Not Available";
+        availabilityText.Visibility = missing ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateApplyButton()
+    {
+        VersionChangeBtn.Visibility =
+            versionComboBox.SelectedItem is ServerVersion selected &&
+            !CurrentVersionVisibility.Same(selected, serverViewModel.Server.Version)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+    }
+
+    private void TypeChange_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowVersionsOfSelectedType();
 
     public SettingsFile SettingsFile { get; set; }
     public string FileName => "Automation";
@@ -68,10 +138,7 @@ public partial class ForkServerSettingsPage : Page, ISettingsPage
 
     private void VersionChange_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        VersionChangeBtn.Visibility =
-            versionComboBox.SelectedItem is ServerVersion selected && !IsCurrentVersion(selected)
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+        UpdateApplyButton();
     }
 
     private async void RegenNether_Click(object sender, RoutedEventArgs e)
@@ -157,7 +224,12 @@ public partial class ForkServerSettingsPage : Page, ISettingsPage
 public class CurrentVersionVisibility : IMultiValueConverter
 {
     public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) =>
-        values.Length == 2 && Equals(values[0], values[1]) ? Visibility.Visible : Visibility.Collapsed;
+        values.Length == 2 && values[0] is ServerVersion item && values[1] is ServerVersion current &&
+        Same(item, current)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+    public static bool Same(ServerVersion a, ServerVersion b) => a.Type == b.Type && a.Version == b.Version;
 
     public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
         throw new NotSupportedException();

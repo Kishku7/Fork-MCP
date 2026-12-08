@@ -93,11 +93,19 @@
                                     </Grid>
                                 </Grid>
                                 <StackPanel Margin="0 40 0 0">
-                                    <TextBlock Text="Change Version" Style="{DynamicResource CreateServerTextBlock}"
+                                    <TextBlock Text="Server Type and Version" Style="{DynamicResource CreateServerTextBlock}"
                                                Margin="0 0 0 10" HorizontalAlignment="Left" />
+                                    <ComboBox x:Name="typeComboBox" Width="280" HorizontalAlignment="Left"
+                                              Margin="0 0 0 10" SelectionChanged="TypeChange_SelectionChanged"
+                                              ItemContainerStyle="{DynamicResource DefaultComboBoxItem}"
+                                              FontFamily="{DynamicResource Montserrat-Bold}" FontSize="17" />
+                                    <TextBlock x:Name="availabilityText" Visibility="Collapsed"
+                                               Margin="0 0 0 10" HorizontalAlignment="Left" FontSize="17"
+                                               Foreground="{DynamicResource buttonBgrRed}"
+                                               FontFamily="{DynamicResource Montserrat-Bold}" />
                                     <StackPanel Orientation="Horizontal">
                                         <ListBox SelectionChanged="VersionChange_SelectionChanged"
-                                                 ItemsSource="{Binding Versions}" x:Name="versionComboBox"
+                                                 x:Name="versionComboBox"
                                                  Style="{DynamicResource VersionListBox}"
                                                  FontFamily="{DynamicResource Montserrat-Bold}" FontSize="15">
                                             <ListBox.ItemTemplate>
@@ -107,8 +115,8 @@
                                                             <TextBlock.Visibility>
                                                                 <MultiBinding
                                                                     Converter="{StaticResource CurrentVersionVisibility}">
-                                                                    <Binding Path="Version" />
-                                                                    <Binding Path="DataContext.Server.Version.Version"
+                                                                    <Binding />
+                                                                    <Binding Path="DataContext.Server.Version"
                                                                              RelativeSource="{RelativeSource AncestorType=ListBox}" />
                                                                 </MultiBinding>
                                                             </TextBlock.Visibility>
@@ -125,7 +133,8 @@
                                     </StackPanel>
                                 </StackPanel>
                                 <TextBlock
-                                    Text="WARNING: Switching to older Minecraft Versions prevents starting your current Worlds"
+                                    Text="WARNING: Older versions cannot open newer worlds. Changing type keeps the files, but mods only load on Fabric and plugins on Paper or Purpur."
+                                    TextWrapping="Wrap" MaxWidth="520"
                                     Margin="0 10 0 0" />
                             </StackPanel>
 

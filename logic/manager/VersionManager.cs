@@ -169,6 +169,17 @@ public sealed class VersionManager
     /// </summary>
     public ObservableRangeCollection<ServerVersion> FabricVersions { get; } = new();
 
+    public ObservableRangeCollection<ServerVersion> VersionsFor(ServerVersion.VersionType type) => type switch
+    {
+        ServerVersion.VersionType.Vanilla => VanillaVersions,
+        ServerVersion.VersionType.Snapshot => SnapshotVersions,
+        ServerVersion.VersionType.Paper => PaperVersions,
+        ServerVersion.VersionType.Purpur => PurpurVersions,
+        ServerVersion.VersionType.Spigot => SpigotVersions,
+        ServerVersion.VersionType.Fabric => FabricVersions,
+        _ => null
+    };
+
     public async Task<int> GetLatestBuild(ServerVersion version)
     {
         if (!version.SupportBuilds)

@@ -468,16 +468,23 @@ public sealed class ServerLifecycleManager
 
             serverViewModel.DownloadCompleted = false;
 
-            // Delete old server.jar
-            File.Delete(Path.Combine(App.ServerPath, serverViewModel.Server.Name, "server.jar"));
+            newVersion.Build = VersionManager.Instance.GetLatestBuild(newVersion).GetAwaiter().GetResult();
 
-            // Download new server.jar
-            DirectoryInfo directoryInfo = new(Path.Combine(App.ServerPath, serverViewModel.Name));
+            // Keep the old jar: a failed download leaves it in place, and it can be put back by hand
+            DirectoryInfo directoryInfo = new(Path.Combine(App.ServerPath, serverViewModel.Server.Name));
+            string jar = Path.Combine(directoryInfo.FullName, "server.jar");
+            if (File.Exists(jar))
+            {
+                File.Copy(jar, jar + ".previous", true);
+            }
+
+            // The downloader reads the link from the entity, so the new version is set first
+            serverViewModel.Server.Version = newVersion;
             Downloader.DownloadJarAsync(serverViewModel, directoryInfo);
 
-            serverViewModel.Server.Version = newVersion;
             ApplicationManager.Instance.TriggerServerListEvent(this, new EventArgs());
             serverViewModel.ServerNameChanged();
+            serverViewModel.VersionChanged();
 
             return true;
         }
