@@ -67,6 +67,10 @@ public class ServerViewModel : EntityViewModel
         {
             Versions = VersionManager.Instance.FabricVersions;
         }
+        else
+        {
+            Versions = VersionManager.Instance.VersionsFor(Server.Version.Type);
+        }
 
         Application.Current.Dispatcher.Invoke(new Action(() => EntityPage = new ServerPage(this)));
         Application.Current.Dispatcher.Invoke(new Action(() => ConsolePage = new ConsolePage(this)));

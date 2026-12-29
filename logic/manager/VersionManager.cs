@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Fork.Logic.Logging;
@@ -12,6 +13,13 @@ using Application = System.Windows.Application;
 
 namespace Fork.Logic.Manager;
 
+public enum ReleaseChannel
+{
+    Release,
+    Beta,
+    Alpha
+}
+
 public sealed class VersionManager
 {
     private static VersionManager instance;
@@ -19,6 +27,9 @@ public sealed class VersionManager
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(1); // a no-op until the 5 minute cache expires
 
     private readonly Timer refreshTimer;
+
+    private readonly ObservableRangeCollection<ServerVersion>[] fabricChannels = { new(), new(), new() };
+    private readonly ObservableRangeCollection<ServerVersion>[] snapshotChannels = { new(), new(), new() };
 
     public ServerVersion BungeeCordVersion;
 
@@ -80,10 +91,64 @@ public sealed class VersionManager
         await Task.WhenAll(
             Refresh(VanillaVersions,
                 () => WebRequestManager.Instance.GetVanillaVersions(Manifest.VersionType.release)),
-            Refresh(SnapshotVersions,
-                () => WebRequestManager.Instance.GetVanillaVersions(Manifest.VersionType.snapshot)),
-            Refresh(FabricVersions, () => WebRequestManager.Instance.GetFabricVersions()));
+            RefreshSnapshots(),
+            RefreshFabric(),
+            Refresh(ForgeVersions, () => new ForgeWebRequester().RequestForgeVersions()),
+            Refresh(NeoForgeVersions, () => new ForgeWebRequester().RequestNeoForgeVersions()));
     }
+
+    private async Task RefreshSnapshots()
+    {
+        await Refresh(SnapshotVersions,
+            () => WebRequestManager.Instance.GetVanillaVersions(Manifest.VersionType.snapshot));
+        Application.Current?.Dispatcher?.InvokeAsync(() =>
+        {
+            foreach (ReleaseChannel channel in new[] { ReleaseChannel.Beta, ReleaseChannel.Alpha })
+                Merge(SnapshotChannelVersions(channel),
+                    SnapshotVersions.Where(v => ChannelOf(v.Version) == channel).ToList());
+        });
+    }
+
+    public ObservableRangeCollection<ServerVersion> SnapshotChannelVersions(ReleaseChannel channel) =>
+        snapshotChannels[(int)channel];
+
+    private async Task RefreshFabric()
+    {
+        try
+        {
+            // Newest first
+            List<ServerVersion> all = await Task.Run(() => WebRequestManager.Instance.GetFabricVersions());
+            int firstRelease = all.FindIndex(v => ChannelOf(v.Version) == ReleaseChannel.Release);
+            List<ServerVersion> forNewServers = all
+                .Where((v, i) => i < firstRelease || ChannelOf(v.Version) == ReleaseChannel.Release).ToList();
+            Application.Current?.Dispatcher?.InvokeAsync(() =>
+            {
+                Merge(FabricVersions, forNewServers);
+                foreach (ReleaseChannel channel in Enum.GetValues<ReleaseChannel>())
+                    Merge(FabricChannelVersions(channel), all.Where(v => ChannelOf(v.Version) == channel).ToList());
+            });
+        }
+        catch (Exception e)
+        {
+            ErrorLogger.Append(e);
+        }
+    }
+
+    // Release: 26.4 or 1.21.11. Beta: pre-releases and release candidates. Alpha: everything else (snapshots)
+    public static ReleaseChannel ChannelOf(string version)
+    {
+        if (Regex.IsMatch(version, @"^\d+(\.\d+)+$"))
+        {
+            return ReleaseChannel.Release;
+        }
+
+        return Regex.IsMatch(version, "-(pre|rc)| Pre-Release", RegexOptions.IgnoreCase)
+            ? ReleaseChannel.Beta
+            : ReleaseChannel.Alpha;
+    }
+
+    public ObservableRangeCollection<ServerVersion> FabricChannelVersions(ReleaseChannel channel) =>
+        fabricChannels[(int)channel];
 
     private static async Task Refresh(ObservableRangeCollection<ServerVersion> target,
         Func<Task<List<ServerVersion>>> request)
@@ -169,6 +234,10 @@ public sealed class VersionManager
     /// </summary>
     public ObservableRangeCollection<ServerVersion> FabricVersions { get; } = new();
 
+    public ObservableRangeCollection<ServerVersion> ForgeVersions { get; } = new();
+
+    public ObservableRangeCollection<ServerVersion> NeoForgeVersions { get; } = new();
+
     public ObservableRangeCollection<ServerVersion> VersionsFor(ServerVersion.VersionType type) => type switch
     {
         ServerVersion.VersionType.Vanilla => VanillaVersions,
@@ -177,6 +246,8 @@ public sealed class VersionManager
         ServerVersion.VersionType.Purpur => PurpurVersions,
         ServerVersion.VersionType.Spigot => SpigotVersions,
         ServerVersion.VersionType.Fabric => FabricVersions,
+        ServerVersion.VersionType.Forge => ForgeVersions,
+        ServerVersion.VersionType.NeoForge => NeoForgeVersions,
         _ => null
     };
 

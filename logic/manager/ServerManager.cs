@@ -175,7 +175,8 @@ public sealed class ServerManager
     #region Server CRUD
 
     public async Task<bool> CreateServerAsync(string serverName, ServerVersion serverVersion,
-        ServerSettings serverSettings, JavaSettings javaSettings, string worldPath = null)
+        ServerSettings serverSettings, JavaSettings javaSettings, string worldPath = null,
+        Fork.logic.ChunkShift.ShiftSpot shift = null)
     {
         serverName = RefineName(serverName);
         string serverPath = Path.Combine(App.ServerPath, serverName);
@@ -186,6 +187,12 @@ public sealed class ServerManager
         }
 
         DirectoryInfo directoryInfo = Directory.CreateDirectory(serverPath);
+        // Written before the server can be started, so the first chunk is already shifted
+        if (shift != null)
+        {
+            Fork.logic.ChunkShift.ChunkShiftFiles.Write(Path.Combine(serverPath, serverSettings.LevelName), shift);
+        }
+
         serverVersion.Build = await VersionManager.Instance.GetLatestBuild(serverVersion);
         Server server = new(serverName, serverVersion, serverSettings, javaSettings);
         ServerViewModel viewModel = new(server);

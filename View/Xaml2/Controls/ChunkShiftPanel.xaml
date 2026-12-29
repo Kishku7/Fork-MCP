@@ -1,0 +1,41 @@
+<UserControl x:Class="Fork.View.Xaml2.Controls.ChunkShiftPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel MaxWidth="620" HorizontalAlignment="Left">
+        <TextBlock FontSize="15" Margin="0 0 0 10" TextWrapping="Wrap" Foreground="{DynamicResource textHeader}">
+            <Run Text="Requires the Chunk Shift mod:" />
+            <Hyperlink NavigateUri="https://github.com/Kishku7/chunkshift" RequestNavigate="OpenLink"
+                       Foreground="{DynamicResource textTitle}">github.com/Kishku7/chunkshift</Hyperlink>
+        </TextBlock>
+        <CheckBox x:Name="enabledBox" Content="Spawn on a Chunkbase spot"
+                  Style="{DynamicResource TextCheckBox}" FontSize="16" Margin="0 0 0 10"
+                  Checked="Changed" Unchecked="Changed" />
+        <TextBlock TextWrapping="Wrap" FontSize="14" Margin="0 0 0 10"
+                   Text="For Chunkbase finds. 1) Enter the world's seed in Chunkbase and find the place you want. 2) Copy its X and Z (and Y if you want to spawn at that height) into the boxes below. 3) The server then generates the world with that place at 0, 0. Terrain moves in whole 16-block chunks, so the place lands within 8 blocks of 0, 0 and world spawn is put exactly on it. Strongholds stay around the new spawn and the End does not move." />
+        <StackPanel x:Name="fields">
+            <WrapPanel Margin="0 0 0 8">
+                <TextBlock Text="X" Style="{DynamicResource CreateServerTextBlock}" Margin="0 0 8 0" />
+                <Border CornerRadius="4" Height="26" Background="{DynamicResource textBackground}">
+                    <TextBox x:Name="xBox" Width="110" Margin="5 0" BorderThickness="0" FontSize="17" Height="20"
+                             Background="{DynamicResource textBackground}"
+                             Foreground="{DynamicResource backgroundDark}" TextChanged="Changed" />
+                </Border>
+                <TextBlock Text="Y (optional)" Style="{DynamicResource CreateServerTextBlock}" Margin="16 0 8 0" />
+                <Border CornerRadius="4" Height="26" Background="{DynamicResource textBackground}">
+                    <TextBox x:Name="yBox" Width="60" Margin="5 0" BorderThickness="0" FontSize="17" Height="20"
+                             Background="{DynamicResource textBackground}"
+                             Foreground="{DynamicResource backgroundDark}" TextChanged="Changed" />
+                </Border>
+                <TextBlock Text="Z" Style="{DynamicResource CreateServerTextBlock}" Margin="16 0 8 0" />
+                <Border CornerRadius="4" Height="26" Background="{DynamicResource textBackground}">
+                    <TextBox x:Name="zBox" Width="110" Margin="5 0" BorderThickness="0" FontSize="17" Height="20"
+                             Background="{DynamicResource textBackground}"
+                             Foreground="{DynamicResource backgroundDark}" TextChanged="Changed" />
+                </Border>
+            </WrapPanel>
+            <CheckBox x:Name="netherBox" IsChecked="True" Content="Shift the Nether too (portals match the seed)"
+                      Style="{DynamicResource TextCheckBox}" FontSize="16" Margin="0 0 0 8" />
+        </StackPanel>
+        <TextBlock x:Name="statusText" TextWrapping="Wrap" FontSize="14" />
+    </StackPanel>
+</UserControl>

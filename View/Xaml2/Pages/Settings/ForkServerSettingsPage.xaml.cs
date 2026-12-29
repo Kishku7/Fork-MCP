@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media.Animation;
+using Fork.logic.ChunkShift;
 using Fork.Logic.Controller;
 using Fork.Logic.Manager;
 using Fork.Logic.Model;
@@ -35,23 +36,16 @@ public partial class ForkServerSettingsPage : Page, ISettingsPage
         }
 
         DataContext = serverViewModel;
-        List<ServerVersion.VersionType> types = new()
+        List<TypeChoice> types = new(TypeChoice.All);
+        if (types.All(t => !IsCurrentChoice(t)))
         {
-            ServerVersion.VersionType.Vanilla,
-            ServerVersion.VersionType.Snapshot,
-            ServerVersion.VersionType.Fabric,
-            ServerVersion.VersionType.Paper,
-            ServerVersion.VersionType.Purpur
-        };
-        if (!types.Contains(serverViewModel.Server.Version.Type))
-        {
-            types.Add(serverViewModel.Server.Version.Type);
+            types.Add(new TypeChoice(serverViewModel.Server.Version.Type));
         }
 
         // Lists that are still downloading get their selection once entries arrive
-        foreach (ServerVersion.VersionType type in types)
+        foreach (TypeChoice choice in types)
         {
-            ObservableRangeCollection<ServerVersion> versions = VersionManager.Instance.VersionsFor(type);
+            ObservableRangeCollection<ServerVersion> versions = choice.Versions;
             if (versions == null)
             {
                 continue;
@@ -68,23 +62,97 @@ public partial class ForkServerSettingsPage : Page, ISettingsPage
         }
 
         typeComboBox.ItemsSource = types;
-        Loaded += (_, _) => SelectCurrentVersion();
+        Loaded += (_, _) =>
+        {
+            SelectCurrentVersion();
+            ShowShift();
+        };
+        // The picker column sizes to its content but never takes more than half of the pane
+        pane.SizeChanged += (_, args) => pickerColumn.MaxWidth = args.NewSize.Width / 2;
+    }
+
+    private string ServerDirectory => System.IO.Path.Combine(App.ServerPath, serverViewModel.Server.Name);
+
+    private string WorldDirectory =>
+        System.IO.Path.Combine(ServerDirectory, serverViewModel.Server.ServerSettings.LevelName);
+
+    private void ShowShift()
+    {
+        ShiftSection.Visibility = serverViewModel.Server.Version.Type == ServerVersion.VersionType.Fabric
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        shiftPanel.Show(ChunkShiftFiles.Read(WorldDirectory));
+        shiftNote.Text = ModNote();
+    }
+
+    private string ModNote() => ChunkShiftFiles.IsModInstalled(ServerDirectory)
+        ? "Chunk Shift mod found in mods."
+        : "Chunk Shift mod not in mods: these settings do nothing without it.";
+
+    private void ShiftSave_Click(object sender, RoutedEventArgs e)
+    {
+        const string title = "Chunk Shift";
+        if (serverViewModel.CurrentStatus != ServerStatus.STOPPED)
+        {
+            MessageBox.Show("Stop the server first.", title);
+            return;
+        }
+
+        ShiftSpot spot = null;
+        if (shiftPanel.IsShiftEnabled && !shiftPanel.TryGetSpot(out spot, out string error))
+        {
+            MessageBox.Show(error, title);
+            return;
+        }
+
+        if (spot == ChunkShiftFiles.Read(WorldDirectory))
+        {
+            shiftNote.Text = "No change";
+            return;
+        }
+
+        if (ChunkShiftFiles.HasChunks(WorldDirectory) && MessageBox.Show(
+                "This world already has terrain.\n\nOnly chunks generated from now on will use the new setting, so " +
+                "there will be hard cliffs where old and new terrain meet, and world spawn will not move. To apply " +
+                "it cleanly, start a new world instead.\n\nChange it anyway?", title, MessageBoxButton.YesNo,
+                MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            if (spot == null)
+            {
+                ChunkShiftFiles.Remove(WorldDirectory);
+            }
+            else
+            {
+                ChunkShiftFiles.Write(WorldDirectory, spot);
+            }
+
+            shiftNote.Text = "Saved. " + ModNote();
+        }
+        catch (System.IO.IOException ex)
+        {
+            MessageBox.Show(ex.Message, title);
+        }
     }
 
     private void SelectCurrentVersion()
     {
-        typeComboBox.SelectedItem = serverViewModel.Server.Version.Type;
+        typeComboBox.SelectedItem = typeComboBox.Items.OfType<TypeChoice>().FirstOrDefault(IsCurrentChoice);
         ShowVersionsOfSelectedType();
     }
 
     private void ShowVersionsOfSelectedType()
     {
-        if (typeComboBox.SelectedItem is not ServerVersion.VersionType type)
+        if (typeComboBox.SelectedItem is not TypeChoice choice)
         {
             return;
         }
 
-        versionComboBox.ItemsSource = VersionManager.Instance.VersionsFor(type);
+        versionComboBox.ItemsSource = choice.Versions;
         versionComboBox.Items.Refresh();
         SelectInList();
     }
@@ -100,6 +168,11 @@ public partial class ForkServerSettingsPage : Page, ISettingsPage
         {
             versionComboBox.ScrollIntoView(match);
         }
+        else if (versionComboBox.Items.Count > 0)
+        {
+            versionComboBox.UpdateLayout();
+            versionComboBox.ScrollIntoView(versionComboBox.Items[0]);
+        }
 
         UpdateAvailability(match);
         UpdateApplyButton();
@@ -108,12 +181,28 @@ public partial class ForkServerSettingsPage : Page, ISettingsPage
     // Says so when the picked type has no build of the installed Minecraft version (yet)
     private void UpdateAvailability(ServerVersion match)
     {
-        ServerVersion.VersionType type = (ServerVersion.VersionType)typeComboBox.SelectedItem;
-        bool missing = match == null && type != serverViewModel.Server.Version.Type;
+        TypeChoice choice = (TypeChoice)typeComboBox.SelectedItem;
+        bool missing = match == null && !IsCurrentChoice(choice);
         availabilityText.Text = versionComboBox.Items.Count == 0
-            ? $"{type} versions are still loading"
-            : $"{type} {serverViewModel.Server.Version.Version}: Not Available";
+            ? $"{choice} versions are still loading"
+            : $"{choice} {serverViewModel.Server.Version.Version}: Not Available";
         availabilityText.Visibility = missing ? Visibility.Visible : Visibility.Hidden;
+    }
+
+    // A "Snapshot" server that runs a full release counts as Vanilla Release
+    private bool IsCurrentChoice(TypeChoice choice)
+    {
+        ServerVersion current = serverViewModel.Server.Version;
+        if (choice.Channel == null)
+        {
+            return choice.Type == current.Type;
+        }
+
+        bool vanilla = current.Type is ServerVersion.VersionType.Vanilla or ServerVersion.VersionType.Snapshot;
+        bool sameFamily = vanilla
+            ? choice.Type is ServerVersion.VersionType.Vanilla or ServerVersion.VersionType.Snapshot
+            : choice.Type == current.Type;
+        return sameFamily && choice.Channel == VersionManager.ChannelOf(current.Version);
     }
 
     private void UpdateApplyButton()
@@ -128,7 +217,7 @@ public partial class ForkServerSettingsPage : Page, ISettingsPage
     private void TypeChange_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowVersionsOfSelectedType();
 
     public SettingsFile SettingsFile { get; set; }
-    public string FileName => "Automation";
+    public string FileName => "Fork Config";
     public string FileExtension => "";
 
     public async Task SaveSettings()
@@ -233,4 +322,35 @@ public class CurrentVersionVisibility : IMultiValueConverter
 
     public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
         throw new NotSupportedException();
+}
+
+// One row of the server type list. Vanilla and Fabric are split into three rows by release channel
+public record TypeChoice(ServerVersion.VersionType Type, ReleaseChannel? Channel = null)
+{
+    // The rows offered, shared with the New Server page
+    public static IReadOnlyList<TypeChoice> All { get; } = new TypeChoice[]
+    {
+        new(ServerVersion.VersionType.Vanilla, ReleaseChannel.Release),
+        new(ServerVersion.VersionType.Snapshot, ReleaseChannel.Beta),
+        new(ServerVersion.VersionType.Snapshot, ReleaseChannel.Alpha),
+        new(ServerVersion.VersionType.Fabric, ReleaseChannel.Release),
+        new(ServerVersion.VersionType.Fabric, ReleaseChannel.Beta),
+        new(ServerVersion.VersionType.Fabric, ReleaseChannel.Alpha),
+        new(ServerVersion.VersionType.Forge),
+        new(ServerVersion.VersionType.NeoForge),
+        new(ServerVersion.VersionType.Paper),
+        new(ServerVersion.VersionType.Purpur)
+    };
+
+    public ObservableRangeCollection<ServerVersion> Versions => (Type, Channel) switch
+    {
+        (ServerVersion.VersionType.Fabric, { } channel) => VersionManager.Instance.FabricChannelVersions(channel),
+        (ServerVersion.VersionType.Snapshot, { } channel) => VersionManager.Instance.SnapshotChannelVersions(channel),
+        _ => VersionManager.Instance.VersionsFor(Type)
+    };
+
+    // Mojang's snapshot list is shown as Vanilla Beta / Vanilla Alpha
+    public override string ToString() => Channel == null
+        ? Type.ToString()
+        : $"{(Type == ServerVersion.VersionType.Snapshot ? ServerVersion.VersionType.Vanilla : Type)} {Channel}";
 }

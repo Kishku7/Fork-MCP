@@ -17,7 +17,9 @@ public class ServerVersion : IComparable
         BungeeCord,
         Snapshot,
         Purpur,
-        Fabric
+        Fabric,
+        Forge,
+        NeoForge
     }
 
     private Regex nonNumeric = new(@"[^\d.]");
@@ -29,6 +31,9 @@ public class ServerVersion : IComparable
     public string JarLink { get; set; }
     [JsonIgnore] public bool IsProxy => Type == VersionType.Waterfall;
     [JsonIgnore] public bool SupportBuilds => Type == VersionType.Paper;
+
+    // Launched through a starter jar; JarLink is the loader's installer
+    [JsonIgnore] public bool UsesInstaller => Type is VersionType.Forge or VersionType.NeoForge;
 
     [JsonIgnore]
     public bool HasPlugins => Type == VersionType.Paper || Type == VersionType.Purpur || Type == VersionType.Spigot;

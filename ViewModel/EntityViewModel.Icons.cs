@@ -32,6 +32,8 @@ public abstract partial class EntityViewModel
             switch (Entity.Version.Type)
             {
                 case ServerVersion.VersionType.Vanilla:
+                case ServerVersion.VersionType.Forge:
+                case ServerVersion.VersionType.NeoForge:
                     bi3.UriSource = new Uri("pack://application:,,,/View/Resources/images/Icons/Vanilla.png");
                     break;
                 case ServerVersion.VersionType.Snapshot:
@@ -71,6 +73,8 @@ public abstract partial class EntityViewModel
             switch (Entity.Version.Type)
             {
                 case ServerVersion.VersionType.Vanilla:
+                case ServerVersion.VersionType.Forge:
+                case ServerVersion.VersionType.NeoForge:
                     bi3.UriSource = new Uri("pack://application:,,,/View/Resources/images/Icons/VanillaW.png");
                     break;
                 case ServerVersion.VersionType.Snapshot:

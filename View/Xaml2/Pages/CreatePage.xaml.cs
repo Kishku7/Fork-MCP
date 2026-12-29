@@ -5,9 +5,12 @@ using System.Windows.Controls;
 using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Media;
+using Fork.logic.ChunkShift;
 using Fork.Logic.ImportLogic;
 using Fork.Logic.Manager;
 using Fork.Logic.Model;
+using Fork.logic.Utils;
+using Fork.View.Xaml2.Pages.Settings;
 using Fork.ViewModel;
 using Application = System.Windows.Application;
 using Binding = System.Windows.Data.Binding;
@@ -16,9 +19,7 @@ namespace Fork.View.Xaml2.Pages;
 
 public partial class CreatePage : Page
 {
-    private bool isProxy;
     private string lastPath;
-    private ServerVersion.VersionType proxyType = ServerVersion.VersionType.Waterfall;
     private readonly AddServerViewModel viewModel;
 
     public CreatePage()
@@ -26,145 +27,117 @@ public partial class CreatePage : Page
         InitializeComponent();
         viewModel = new AddServerViewModel();
         DataContext = viewModel;
+
+        // Lists that are still downloading get their selection once entries arrive
+        foreach (TypeChoice choice in TypeChoice.All)
+        {
+            ObservableRangeCollection<ServerVersion> versions = choice.Versions;
+            versions.CollectionChanged += (_, _) =>
+            {
+                if (versionComboBox.SelectedItem == null && ReferenceEquals(versionComboBox.ItemsSource, versions))
+                {
+                    SelectNewest();
+                }
+            };
+        }
+
+        typeList.ItemsSource = TypeChoice.All;
+        typeList.SelectedIndex = 0;
     }
 
-    private void ServerTypeVanilla_Click(object sender, RoutedEventArgs e)
+    private void TypeChange_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        UnSelectProxyType();
-        versionComboBox.SetBinding(ItemsControl.ItemsSourceProperty,
-            new Binding { Source = viewModel.VanillaServerVersions });
-        versionComboBox.SelectedIndex = 0;
+        if (typeList.SelectedItem is not TypeChoice choice)
+        {
+            return;
+        }
+
+        versionComboBox.ItemsSource = choice.Versions;
+        shiftPanel.Available = choice.Type == ServerVersion.VersionType.Fabric;
+        shiftNeedsFabric.Visibility = shiftPanel.Available ? Visibility.Collapsed : Visibility.Visible;
+        SelectNewest();
     }
 
-    private void ServerTypePaper_Click(object sender, RoutedEventArgs e)
-    {
-        UnSelectProxyType();
-        versionComboBox.SetBinding(ItemsControl.ItemsSourceProperty, new Binding { Source = viewModel.PaperVersions });
-        versionComboBox.SelectedIndex = 0;
-    }
+    private void VersionChange_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        CreateBtn.IsEnabled = versionComboBox.SelectedItem != null;
 
-    private void ServerTypeSpigot_Click(object sender, RoutedEventArgs e)
+    private void SelectNewest()
     {
-        UnSelectProxyType();
-        versionComboBox.SetBinding(ItemsControl.ItemsSourceProperty,
-            new Binding { Source = viewModel.SpigotServerVersions });
-        versionComboBox.SelectedIndex = 0;
-    }
+        versionComboBox.SelectedIndex = versionComboBox.Items.Count > 0 ? 0 : -1;
+        if (versionComboBox.SelectedItem != null)
+        {
+            versionComboBox.ScrollIntoView(versionComboBox.SelectedItem);
+        }
 
-    private void ServerTypeWaterfall_Click(object sender, RoutedEventArgs e)
-    {
-        SelectProxyType();
-        proxyType = ServerVersion.VersionType.Waterfall;
-    }
-
-    private void ServerTypeBungeeCord_Click(object sender, RoutedEventArgs e)
-    {
-        SelectProxyType();
-        proxyType = ServerVersion.VersionType.BungeeCord;
-    }
-
-    private void ServerTypeSnapshot_Click(object sender, RoutedEventArgs e)
-    {
-        UnSelectProxyType();
-        versionComboBox.SetBinding(ItemsControl.ItemsSourceProperty,
-            new Binding { Source = viewModel.SnapshotServerVersions });
-        versionComboBox.SelectedIndex = 0;
-    }
-
-    private void ServerTypePurpur_Click(object sender, RoutedEventArgs e)
-    {
-        UnSelectProxyType();
-        versionComboBox.SetBinding(ItemsControl.ItemsSourceProperty, new Binding { Source = viewModel.PurpurVersions });
-        versionComboBox.SelectedIndex = 0;
-    }
-
-    private void ServerTypeFabric_Click(object sender, RoutedEventArgs e)
-    {
-        UnSelectProxyType();
-        versionComboBox.SetBinding(ItemsControl.ItemsSourceProperty,
-            new Binding { Source = viewModel.FabricServerVersions });
-        versionComboBox.SelectedIndex = 0;
-    }
-
-    private void SelectProxyType()
-    {
-        isProxy = true;
-        VersionSelection.Visibility = Visibility.Collapsed;
-        ConfigureSection.Visibility = Visibility.Collapsed;
-        MiscSection.Visibility = Visibility.Collapsed;
-        ConfigureProxySection.Visibility = Visibility.Visible;
-    }
-
-    private void UnSelectProxyType()
-    {
-        isProxy = false;
-        VersionSelection.Visibility = Visibility.Visible;
-        ConfigureSection.Visibility = Visibility.Visible;
-        MiscSection.Visibility = Visibility.Visible;
-        ConfigureProxySection.Visibility = Visibility.Collapsed;
+        CreateBtn.IsEnabled = versionComboBox.SelectedItem != null;
     }
 
     private async void BtnApply_Click(object sender, RoutedEventArgs e)
     {
         CreateBtn.IsEnabled = false;
         char[] illegalDirChars = Path.GetInvalidFileNameChars();
-        if (isProxy)
+        ServerVersion selectedVersion = (ServerVersion)versionComboBox.SelectedValue;
+        //TODO check if inputs are valid / server not existing
+
+        string serverName = ServerName.Text;
+        string refinedServerName = serverName;
+        foreach (char c in serverName)
+            if (illegalDirChars.Contains(c))
+            {
+                refinedServerName = refinedServerName.Replace(c + "", "");
+            }
+
+        if (refinedServerName.Equals(""))
         {
-            string networkName = NetworkName.Text;
-            string refinedNetworkName = networkName;
-            foreach (char c in networkName)
-                if (illegalDirChars.Contains(c))
-                {
-                    refinedNetworkName = refinedNetworkName.Replace(c + "", "");
-                }
-
-            if (refinedNetworkName.Equals(""))
-            {
-                refinedNetworkName = "Network";
-            }
-
-            //TODO replace this with int value verifier
-            int maxRam;
-            if (!int.TryParse(NetworkMaxRam.Text, out maxRam))
-            {
-                maxRam = 1024;
-            }
-
-            JavaSettings javaSettings = new() { MaxRam = maxRam };
-            bool createNetworkSuccess =
-                await ServerManager.Instance.CreateNetworkAsync(refinedNetworkName, proxyType, javaSettings);
+            refinedServerName = "Server";
         }
-        else
+
+        string worldPath = null;
+        if (lastPath != null)
         {
-            ServerVersion selectedVersion = (ServerVersion)versionComboBox.SelectedValue;
-            //TODO check if inputs are valid / server not existing
-
-            string serverName = ServerName.Text;
-            string refinedServerName = serverName;
-            foreach (char c in serverName)
-                if (illegalDirChars.Contains(c))
-                {
-                    refinedServerName = refinedServerName.Replace(c + "", "");
-                }
-
-            if (refinedServerName.Equals(""))
+            WorldValidationInfo valInfo = DirectoryValidator.ValidateWorldDirectory(new DirectoryInfo(lastPath));
+            if (valInfo.IsValid)
             {
-                refinedServerName = "Server";
+                worldPath = lastPath;
             }
-
-            string worldPath = null;
-            if (lastPath != null)
-            {
-                WorldValidationInfo valInfo = DirectoryValidator.ValidateWorldDirectory(new DirectoryInfo(lastPath));
-                if (valInfo.IsValid)
-                {
-                    worldPath = lastPath;
-                }
-            }
-
-            bool createServerSuccess = await ServerManager.Instance.CreateServerAsync(refinedServerName,
-                selectedVersion, viewModel.ServerSettings, new JavaSettings(), worldPath);
         }
+
+        ShiftSpot shift = null;
+        if (shiftPanel.Available && shiftPanel.IsShiftEnabled)
+        {
+            string problem = null;
+            if (!shiftPanel.TryGetSpot(out shift, out string error))
+            {
+                problem = error;
+            }
+            else if (string.IsNullOrWhiteSpace(viewModel.ServerSettings.LevelSeed))
+            {
+                problem = "Enter the Level Seed you used in Chunkbase. The coordinates only mean something for that seed.";
+            }
+            else if (worldPath != null)
+            {
+                problem = "Chunk Shift is for a new world. Clear \"Use existing World\" or turn Chunk Shift off.";
+            }
+
+            if (problem != null)
+            {
+                System.Windows.MessageBox.Show(problem, "Chunk Shift");
+                CreateBtn.IsEnabled = true;
+                return;
+            }
+        }
+
+        bool createServerSuccess = await ServerManager.Instance.CreateServerAsync(refinedServerName,
+            selectedVersion, viewModel.ServerSettings, new JavaSettings(), worldPath, shift);
+
+        if (shift != null)
+        {
+            System.Windows.MessageBox.Show(
+                "The coordinates are saved with the new world. Add the Chunk Shift mod to the server's mods folder " +
+                "BEFORE the first start. Without it the world generates unshifted.", "Chunk Shift");
+        }
+
+        shiftPanel.Show(null);
 
         viewModel.GenerateNewSettings();
         CreateBtn.IsEnabled = true;

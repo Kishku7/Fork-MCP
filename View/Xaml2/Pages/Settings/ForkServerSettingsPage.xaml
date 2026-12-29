@@ -23,14 +23,18 @@
             </Grid.RowDefinitions>
 
             <ScrollViewer Margin="10 0 5 10" Style="{DynamicResource SettingsScrollViewer}">
-                <controls:StretchyWrapPanel>
+<Grid x:Name="pane">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="pickerColumn" Width="Auto" />
+                        <ColumnDefinition />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
                     <!-- Manage Server -->
-                    <Border CornerRadius="10" Margin="5 5 10 5">
-                        <StackPanel Background="Transparent" Margin="0 20" Width="720" HorizontalAlignment="Left">
-                            <TextBlock Text="Manage Your Server" Foreground="{DynamicResource textHeader}"
-                                       FontFamily="{DynamicResource Montserrat-SemiBold}" FontSize="23"
-                                       Margin="95 0 5 20" />
-                            <StackPanel Margin="110 10 50 10" HorizontalAlignment="Left">
+                    <StackPanel Margin="95 20 0 10">
+                        <TextBlock Text="Manage Your Server" Foreground="{DynamicResource textHeader}"
+                                   FontFamily="{DynamicResource Montserrat-SemiBold}" FontSize="23" Margin="0 0 0 20" />
+                        <StackPanel Margin="15 0 0 0">
+                            <StackPanel HorizontalAlignment="Left">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="180" />
@@ -58,24 +62,33 @@
                                                 Opacity="0" CornerRadius="5" />
                                     </Grid>
                                 </Grid>
-                                <StackPanel Margin="0 30 0 0" Width="360" HorizontalAlignment="Left">
-                                    <TextBlock Text="Server Type and Version" Style="{DynamicResource CreateServerTextBlock}"
-                                               Margin="0 0 0 10" HorizontalAlignment="Left" />
-                                    <ComboBox x:Name="typeComboBox" SelectionChanged="TypeChange_SelectionChanged"
-                                              ItemContainerStyle="{DynamicResource DefaultComboBoxItem}"
-                                              FontFamily="{DynamicResource Montserrat-Bold}" FontSize="17" />
-                                    <TextBlock x:Name="availabilityText" Visibility="Hidden" Height="22"
-                                               Margin="0 6" FontSize="15"
-                                               Foreground="{DynamicResource buttonBgrRed}"
-                                               FontFamily="{DynamicResource Montserrat-Bold}" />
-                                    <ListBox SelectionChanged="VersionChange_SelectionChanged"
-                                                 x:Name="versionComboBox"
-                                                 Style="{DynamicResource VersionListBox}" Width="360"
-                                                 FontFamily="{DynamicResource Montserrat-Bold}" FontSize="15">
-                                            <ListBox.ItemTemplate>
+                            </StackPanel>
+                            <Grid x:Name="pickerGrid" Margin="0 30 0 0" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Server Type" Style="{DynamicResource CreateServerTextBlock}"
+                                           HorizontalAlignment="Left" Margin="0 0 0 10" />
+                                <TextBlock Grid.Column="2" Text="Version" Style="{DynamicResource CreateServerTextBlock}"
+                                           HorizontalAlignment="Left" Margin="0 0 0 10" />
+                                <ListBox Grid.Row="1" x:Name="typeComboBox" SelectionChanged="TypeChange_SelectionChanged"
+                                         Style="{DynamicResource VersionListBox}" Width="Auto" MinWidth="140" HorizontalAlignment="Stretch"
+                                         FontFamily="{DynamicResource Montserrat-Bold}" FontSize="15" />
+                                <ListBox Grid.Row="1" Grid.Column="2" x:Name="versionComboBox"
+                                         SelectionChanged="VersionChange_SelectionChanged"
+                                         Style="{DynamicResource VersionListBox}" Width="220" HorizontalAlignment="Stretch"
+                                         FontFamily="{DynamicResource Montserrat-Bold}" FontSize="15">
+                                    <ListBox.ItemTemplate>
                                                 <DataTemplate>
-                                                    <DockPanel Width="320">
-                                                        <TextBlock DockPanel.Dock="Right" Text="current">
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right" Text="current" Margin="16 0 0 0">
                                                             <TextBlock.Visibility>
                                                                 <MultiBinding
                                                                     Converter="{StaticResource CurrentVersionVisibility}">
@@ -89,34 +102,25 @@
                                                     </DockPanel>
                                                 </DataTemplate>
                                             </ListBox.ItemTemplate>
-                                        </ListBox>
-                                    <Button x:Name="VersionChangeBtn" Visibility="Hidden" Margin="0 10 0 0"
-                                            Content="Apply" Height="32" Style="{DynamicResource RoundedTextButton}"
-                                            Click="VersionChange_Click" />
+                                </ListBox>
+                                <StackPanel Grid.Row="2" Grid.Column="2" Margin="0 10 0 0">
+                                    <TextBlock x:Name="availabilityText" Visibility="Hidden" Height="40" FontSize="15" Width="220" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource buttonBgrRed}"
+                                               FontFamily="{DynamicResource Montserrat-Bold}" />
+                                    <Button x:Name="VersionChangeBtn" Visibility="Hidden" Content="Apply" Height="36"
+                                            Style="{DynamicResource RoundedTextButton}" Click="VersionChange_Click" />
                                 </StackPanel>
-                                <TextBlock
-                                    Text="WARNING: Older versions cannot open newer worlds. Changing type keeps the files, but mods only load on Fabric and plugins on Paper or Purpur."
-                                    TextWrapping="Wrap" Width="360" HorizontalAlignment="Left"
-                                    Margin="0 10 0 0" />
-                            </StackPanel>
-
+                            </Grid>
+                            <TextBlock TextWrapping="Wrap" Margin="0 10 0 0" HorizontalAlignment="Left"
+                                       Width="{Binding ActualWidth, ElementName=pickerGrid}"
+                                       Text="WARNING: Older versions cannot open newer worlds. Changing type keeps the files, but mods only load on the loader they were built for and plugins on Paper or Purpur." />
                         </StackPanel>
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Style.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter Property="Background" Value="{DynamicResource backgroundHover}" />
-                                    </Trigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                    </Border>
-
-
-                    <StackPanel>
-                    <!-- Server Availability Check -->
+                    </StackPanel>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Margin="0 0 0 0">
+                                        <!-- Server Availability Check -->
                     <Border CornerRadius="10" Margin="5 5 10 5">
-                        <StackPanel Background="Transparent" Margin="0 20" Width="720" HorizontalAlignment="Left">
+                        <StackPanel Background="Transparent" Margin="0 20" HorizontalAlignment="Left">
                             <TextBlock Text="Server Availability" Foreground="{DynamicResource textHeader}"
                                        FontFamily="{DynamicResource Montserrat-SemiBold}" FontSize="23"
                                        Margin="95 0 5 20" />
@@ -147,10 +151,9 @@
                             </Style>
                         </Border.Style>
                     </Border>
-
-                    <!-- Automatic Server Restarts -->
+                                        <!-- Automatic Server Restarts -->
                     <Border CornerRadius="10" Margin="5 5 10 5">
-                        <StackPanel Background="Transparent" Margin="0 20" Width="720" HorizontalAlignment="Left">
+                        <StackPanel Background="Transparent" Margin="0 20" HorizontalAlignment="Left">
                             <TextBlock Text="Server Automation" Foreground="{DynamicResource textHeader}"
                                        FontFamily="{DynamicResource Montserrat-SemiBold}" FontSize="23"
                                        Margin="95 0 5 0" />
@@ -371,8 +374,20 @@
                             </Style>
                         </Border.Style>
                     </Border>
+                    <Border CornerRadius="10" Margin="5 5 10 5" x:Name="ShiftSection" Visibility="Collapsed">
+                        <StackPanel Background="Transparent" Margin="0 10">
+                            <TextBlock Text="Chunk Shift" Foreground="{DynamicResource textHeader}"
+                                       FontFamily="{DynamicResource Montserrat-SemiBold}" FontSize="23" Margin="95 10 5 15" />
+                            <controls:ChunkShiftPanel x:Name="shiftPanel" Margin="110 0 20 0" />
+                            <StackPanel Margin="110 10 20 0" HorizontalAlignment="Left">
+                                <Button Content="Save Chunk Shift" Width="170" Height="36" HorizontalAlignment="Left"
+                                        Click="ShiftSave_Click" Style="{DynamicResource RoundedTextButton}" />
+                                <TextBlock x:Name="shiftNote" Margin="0 8 0 0" TextWrapping="Wrap" MaxWidth="620" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                     </StackPanel>
-                </controls:StretchyWrapPanel>
+                </Grid>
             </ScrollViewer>
 
             <TextBlock Grid.Row="1" Text="All Changes will be saved automatically" HorizontalAlignment="Center" />

@@ -138,6 +138,8 @@ public sealed class WorldManager
         {
             case ServerVersion.VersionType.Vanilla:
             case ServerVersion.VersionType.Snapshot:
+            case ServerVersion.VersionType.Forge:
+            case ServerVersion.VersionType.NeoForge:
                 switch (dimension)
                 {
                     case MinecraftDimension.Nether:
