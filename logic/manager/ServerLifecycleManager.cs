@@ -255,6 +255,7 @@ public sealed class ServerLifecycleManager
                 // Always reconcile state — covers normal exits, force-kills, and crashes.
                 ApplicationManager.Instance.ActiveEntities.Remove(viewModel.Server);
                 EvaluateExit(viewModel, process, System.IO.Path.Combine(App.ServerPath, viewModel.Server.Name));
+                viewModel.SetAllPlayersOffline();
                 viewModel.CurrentStatus = ServerStatus.STOPPED;
                 viewModel.ConsoleReader = null;
                 ServerAutomationManager.Instance.UpdateAutomation(viewModel);
@@ -262,12 +263,6 @@ public sealed class ServerLifecycleManager
         });
 
         ApplicationManager.Instance.ActiveEntities[viewModel.Server] = process;
-        Task.Run(async () =>
-        {
-            QueryStatsWorker worker = new(viewModel);
-            await process.WaitForExitAsync();
-            worker.Dispose();
-        });
         Console.WriteLine("Started server " + viewModel.Server);
 
         // Register new world if created during first start
@@ -364,6 +359,7 @@ public sealed class ServerLifecycleManager
                 PeriodicSyncService.Stop(viewModel);
                 ApplicationManager.Instance.ActiveEntities.Remove(viewModel.Server);
                 EvaluateExit(viewModel, javaProcess, serverPath);
+                viewModel.SetAllPlayersOffline();
                 viewModel.CurrentStatus = ServerStatus.STOPPED;
                 viewModel.ConsoleReader = null;
                 ServerAutomationManager.Instance.UpdateAutomation(viewModel);

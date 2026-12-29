@@ -1,19 +1,22 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using Fork.Logic;
 using Fork.Logic.ImportLogic;
+using Fork.Logic.Logging;
 using Fork.Logic.Manager;
 using Fork.Logic.Model;
 using Fork.Logic.Model.Automation;
+using Fork.Logic.Model.EventArgs;
 using Fork.Logic.Persistence;
+using Fork.Logic.Players;
 using Fork.Logic.RoleManagement;
 using Fork.View.Xaml2.Pages.Server;
 using Console = System.Console;
@@ -99,6 +102,11 @@ public class ServerViewModel : EntityViewModel
 
 
     public ObservableCollection<ServerPlayer> PlayerList { get; set; } = new();
+
+    private readonly PlayerConnectionTracker _connections = new();
+    private readonly object _playerUpdateLock = new();
+    private Task _playerUpdates = Task.CompletedTask;
+
     public ObservableCollection<Player> BanList { get; set; } = new();
     public ObservableCollection<Player> OPList { get; set; } = new();
     public ObservableCollection<Player> WhiteList { get; set; } = new();
@@ -157,57 +165,96 @@ public class ServerViewModel : EntityViewModel
             whitelistUpdater.HandleOutputLine(line);
             banlistUpdater.HandleOutputLine(line);
             oplistUpdater.HandleOutputLine(line);
-            await HandlePlayerConnectionEventAsync(line);
+        });
+
+        // Read join and leave lines here, on the reader thread, so they are applied in the order
+        // the server wrote them. The list itself is updated afterwards, one line at a time.
+        IReadOnlyList<PlayerChange> changes = _connections.Process(line);
+        if (changes.Count == 0) return;
+
+        lock (_playerUpdateLock)
+        {
+            _playerUpdates = _playerUpdates
+                .ContinueWith(_ => ApplyPlayerChangesAsync(changes), TaskScheduler.Default)
+                .Unwrap();
+        }
+    }
+
+    /// <summary>Call when the server process has ended: nobody is connected any more.</summary>
+    public void SetAllPlayersOffline()
+    {
+        _connections.Clear();
+        Application.Current?.Dispatcher?.Invoke(() =>
+        {
+            foreach (ServerPlayer serverPlayer in PlayerList.ToList())
+                serverPlayer.IsOnline = false;
+            RefreshPlayerList();
         });
     }
 
-    private async Task HandlePlayerConnectionEventAsync(string line)
+    private async Task ApplyPlayerChangesAsync(IReadOnlyList<PlayerChange> changes)
     {
-        // "[Server thread/INFO]: PlayerName joined the game"
-        Match joinMatch = Regex.Match(line, @"\[Server thread/INFO\]:\s+(\S+) joined the game");
-        if (joinMatch.Success)
+        try
         {
-            await SetPlayerOnlineStatusAsync(joinMatch.Groups[1].Value, isOnline: true);
-            return;
-        }
+            while (!Initialized) await Task.Delay(500).ConfigureAwait(false);
 
-        // "[Server thread/INFO]: PlayerName left the game"
-        Match leaveMatch = Regex.Match(line, @"\[Server thread/INFO\]:\s+(\S+) left the game");
-        if (leaveMatch.Success)
-            await SetPlayerOnlineStatusAsync(leaveMatch.Groups[1].Value, isOnline: false);
+            foreach (PlayerChange change in changes)
+            {
+                await SyncPlayerStatusAsync(change.Name);
+                if (change.IsTransition)
+                {
+                    ApplicationManager.Instance.TriggerPlayerEvent(this, new PlayerEventArgs(
+                        change.IsOnline
+                            ? PlayerEventArgs.PlayerEventType.Join
+                            : PlayerEventArgs.PlayerEventType.Leave,
+                        change.Name, this));
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            ErrorLogger.Append(e);
+        }
     }
 
-    private async Task SetPlayerOnlineStatusAsync(string name, bool isOnline)
+    /// <summary>Makes the list entry for a player match what the console last said about them.</summary>
+    private async Task SyncPlayerStatusAsync(string name)
     {
         bool found = false;
+        await Application.Current.Dispatcher.InvokeAsync(() => found = SetListedStatus(name));
+
+        if (found || !_connections.IsOnline(name)) return;
+
+        // Player not yet in list (first join, or list loaded after they connected).
+        Player? p = await PlayerManager.Instance.GetPlayer(name);
+        if (p == null) return;
+
         await Application.Current.Dispatcher.InvokeAsync(() =>
         {
-            ServerPlayer? sp = PlayerList.FirstOrDefault(p =>
-                string.Equals(p.Player?.Name, name, StringComparison.OrdinalIgnoreCase));
-            if (sp != null)
-            {
-                sp.IsOnline = isOnline;
-                found = true;
-                RefreshPlayerList();
-            }
+            // They may have left, or been added, while the lookup ran.
+            if (SetListedStatus(name)) return;
+            bool isOp = OPList.Any(op => string.Equals(op.Name, name, StringComparison.OrdinalIgnoreCase));
+            PlayerList.Add(new ServerPlayer(p, this, isOp, _connections.IsOnline(name)));
+            RefreshPlayerList();
         });
+    }
 
-        if (!found && isOnline)
-        {
-            // Player not yet in list (e.g. first join or list loaded after they connected).
-            // Fetch from PlayerManager and add.
-            Player? p = await PlayerManager.Instance.GetPlayer(name);
-            if (p != null)
-            {
-                await Application.Current.Dispatcher.InvokeAsync(() =>
-                {
-                    bool isOp = OPList.Any(op =>
-                        string.Equals(op.Name, name, StringComparison.OrdinalIgnoreCase));
-                    PlayerList.Add(new ServerPlayer(p, this, isOp, isOnline: true));
-                    RefreshPlayerList();
-                });
-            }
-        }
+    /// <summary>Dispatcher thread only. Returns false when the player is not in the list.</summary>
+    private bool SetListedStatus(string name)
+    {
+        List<ServerPlayer> entries = PlayerList
+            .Where(p => string.Equals(p.Player?.Name, name, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (entries.Count == 0) return false;
+
+        // One name can have several entries (offline and online UUID): count the player once.
+        bool online = _connections.IsOnline(name);
+        ServerPlayer? current = online ? entries.FirstOrDefault(p => p.IsOnline) ?? entries[0] : null;
+        foreach (ServerPlayer entry in entries)
+            entry.IsOnline = entry == current;
+
+        RefreshPlayerList();
+        return true;
     }
 
     public void SetAutomationTime(AutomationTime automationTime)
