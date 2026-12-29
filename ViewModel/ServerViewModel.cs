@@ -437,8 +437,9 @@ public class ServerViewModel : EntityViewModel
     {
         foreach (ServerPlayer serverPlayer in PlayerList)
         {
-            bool oldOP = serverPlayer.IsOP;
-            serverPlayer.IsOP = OPList.Contains(serverPlayer.Player);
+            // By name: an offline-mode entry and ops.json can carry different UUIDs.
+            serverPlayer.IsOP = OPList.Any(op =>
+                string.Equals(op.Name, serverPlayer.Player?.Name, StringComparison.OrdinalIgnoreCase));
         }
     }
 }

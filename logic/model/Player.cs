@@ -4,9 +4,9 @@ using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
+using Fork.Logic.Players;
 using Fork.Properties;
 using Newtonsoft.Json;
 
@@ -117,6 +117,8 @@ public class Player : IEquatable<Player>
         if (response.StatusCode != HttpStatusCode.OK)
         {
             Console.WriteLine("Error while retrieving Mojang data for UUID: " + Uid);
+            // A failed refresh must not replace a real name with the UUID.
+            if (PlayerNames.IsValid(Name)) return;
             Name = Uid;
             OfflineChar = true;
             Head = SetOfflineHead();
@@ -149,7 +151,7 @@ public class Player : IEquatable<Player>
         //Exception for user not found: Response 204 or 403, 404 etc.
         if (response.StatusCode != HttpStatusCode.OK)
         {
-            Uid = CalculateOfflineUuid(Name);
+            Uid = PlayerNames.OfflineUuid(Name);
             OfflineChar = true;
             return;
         }
@@ -163,7 +165,7 @@ public class Player : IEquatable<Player>
         {
             Console.WriteLine(
                 $"Failed to retrieve UID with successful Mojang response. (Name: {Name}, Response {nameUidString})");
-            Uid = CalculateOfflineUuid(Name);
+            Uid = PlayerNames.OfflineUuid(Name);
             OfflineChar = true;
         }
     }
@@ -318,18 +320,6 @@ public class Player : IEquatable<Player>
         b.Dispose();
 
         return path;
-    }
-
-    private string CalculateOfflineUuid(string playerName)
-    {
-        byte[] input = Encoding.UTF8.GetBytes("OfflinePlayer:" + playerName);
-        MD5 md5 = MD5.Create();
-        byte[] hash = md5.ComputeHash(input);
-        hash[6] &= 0x0f;
-        hash[6] |= 0x30;
-        hash[8] &= 0x3f;
-        hash[8] |= 0x80;
-        return BitConverter.ToString(hash).Replace("-", string.Empty).ToLower();
     }
 
     public override bool Equals(object obj)

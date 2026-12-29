@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Fork.Logic.Model;
+using Fork.Logic.Players;
 using Fork.ViewModel;
 using Newtonsoft.Json;
 
@@ -14,6 +15,7 @@ public sealed class PlayerManager
 {
     private readonly Dictionary<string, Task<Player>> playerGenerators = new();
     private string PlayerJsonPath;
+    private readonly object saveLock = new();
 
     private readonly HashSet<Player> PlayerSet;
 
@@ -133,23 +135,38 @@ public sealed class PlayerManager
         if (Directory.Exists(serverDir))
             CollectPlayerUuids(new DirectoryInfo(serverDir), playerIDsToAdd, depth: 0, maxDepth: 2);
 
-        bool anyNew = false;
+        bool anyChanged = false;
         foreach (string uuid in playerIDsToAdd)
         {
             Player p;
 
-            // 1. Already in PlayerSet (fastest path — no I/O)
             Player[] existing = PlayerSet.Where(pl => pl.Uid.Equals(uuid, StringComparison.OrdinalIgnoreCase)).ToArray();
+            // Saved name may be missing or, from an older Fork, the UUID itself.
+            string name = PlayerNames.Resolve(uuid, existing.FirstOrDefault()?.Name, uuidNameCache,
+                PlayerSet.Select(pl => pl.Name).ToArray());
+
+            // 1. Already in PlayerSet (fastest path, no Mojang call). Repair the saved entry if needed.
             if (existing.Any())
             {
                 p = existing.First();
+                foreach (Player saved in existing)
+                {
+                    bool offline = PlayerNames.IsOfflineUuid(saved.Uid);
+                    if ((name == null || saved.Name == name) && (!offline || saved.OfflineChar)) continue;
+                    saved.Name = name ?? saved.Name;
+                    saved.OfflineChar |= offline;
+                    anyChanged = true;
+                }
             }
-            // 2. In usercache — build Player directly, no Mojang API call
-            else if (uuidNameCache.TryGetValue(uuid, out string cachedName) && CheckPlayerName(cachedName))
+            // 2. Name known locally: build Player directly, no Mojang API call
+            else if (name != null)
             {
-                p = new Player { Uid = uuid, Name = cachedName, OfflineChar = false, LastUpdated = DateTime.Now };
+                p = new Player
+                {
+                    Uid = uuid, Name = name, OfflineChar = PlayerNames.IsOfflineUuid(uuid), LastUpdated = DateTime.Now
+                };
                 PlayerSet.Add(p);
-                anyNew = true;
+                anyChanged = true;
             }
             // 3. Fall back to Mojang API (original path for servers without usercache)
             else
@@ -171,7 +188,7 @@ public sealed class PlayerManager
             }
         }
 
-        if (anyNew)
+        if (anyChanged)
             SafePlayersToFile();
     }
 
@@ -305,8 +322,11 @@ public sealed class PlayerManager
 
     private void SafePlayersToFile()
     {
-        string json = JsonConvert.SerializeObject(PlayerSet, Formatting.Indented);
-        File.WriteAllText(PlayerJsonPath, json);
+        lock (saveLock)
+        {
+            string json = JsonConvert.SerializeObject(PlayerSet, Formatting.Indented);
+            File.WriteAllText(PlayerJsonPath, json);
+        }
     }
 
     private HashSet<Player> InitializePlayerSet()
@@ -385,7 +405,7 @@ public sealed class PlayerManager
             //Check for old player data and update
             bool anyUpdate = false;
             foreach (Player player in PlayerSet.Where(player =>
-                         !player.OfflineChar && (DateTime.Now - player.LastUpdated).TotalDays > 7d))
+                         !player.OfflineChar && !player.IsOfflineMode && (DateTime.Now - player.LastUpdated).TotalDays > 7d))
             {
                 await player.Update();
                 Console.WriteLine("Updated data for player " + player);

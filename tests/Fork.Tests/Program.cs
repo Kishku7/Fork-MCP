@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Fork.Logic.Players;
 
@@ -81,6 +82,26 @@ Check(spoof.IsOnline("SentinelKish"), "chat text cannot mark a player offline");
 
 listed.Clear();
 Check(!listed.IsOnline("Kishku7"), "Clear (server exit) marks everyone offline");
+
+// Player names. UUIDs and names are the pairs in Kishcraft-Main's usercache.json (offline mode).
+const string sentinel = "0cf2fafc35e93d0cbf3c52ab25b7f31f";
+const string kish = "4bd1103d1d73307299e718e4e7129714";
+var cache = new Dictionary<string, string> { [sentinel] = "SentinelKish", [kish] = "Kishku7" };
+var none = new Dictionary<string, string>();
+
+Check(PlayerNames.OfflineUuid("SentinelKish") == sentinel && PlayerNames.OfflineUuid("Kishku7") == kish,
+    "offline UUIDs match the server's");
+// players.json had Name == Uid for both.
+Check(PlayerNames.Resolve(sentinel, sentinel, cache, Array.Empty<string>()) == "SentinelKish",
+    "saved UUID-as-name is replaced from usercache");
+Check(PlayerNames.Resolve(kish, kish, none, new[] { sentinel, "Kishku7", "SentinelKish" }) == "Kishku7",
+    "without usercache, a known name that hashes to the UUID is used");
+Check(PlayerNames.Resolve(sentinel, "SentinelKish", none, Array.Empty<string>()) == "SentinelKish",
+    "a good saved name is kept");
+Check(PlayerNames.Resolve(sentinel, sentinel, none, new[] { "Kishku7" }) == null,
+    "no guess when nothing matches");
+Check(PlayerNames.IsOfflineUuid(sentinel) && !PlayerNames.IsOfflineUuid("75571f4fec5947bdbcc793d1d14bdb34"),
+    "offline and Mojang UUIDs are told apart");
 
 Console.WriteLine(failures == 0 ? "ALL PASSED" : failures + " FAILED");
 return failures == 0 ? 0 : 1;

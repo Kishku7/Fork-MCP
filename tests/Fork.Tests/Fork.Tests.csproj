@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\logic\Players\PlayerConnectionTracker.cs" />
+    <Compile Include="..\..\logic\Players\PlayerNames.cs" />
   </ItemGroup>
 </Project>
